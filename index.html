@@ -1,0 +1,2371 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mon code de correction — 4e année (PFEQ)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts : Police arrondie, très lisible pour le primaire et les TNI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- React 18 & ReactDOM 18 (UMD) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+  <!-- Babel Standalone -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    Babel.registerPreset('react-classic', {
+      presets: [
+        [Babel.availablePresets['react'], { runtime: 'classic' }]
+      ]
+    });
+  </script>
+
+  <style>
+    body {
+      font-family: 'Nunito', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #1e293b;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    h1, h2, h3, .font-display {
+      font-family: 'Fredoka', 'Nunito', sans-serif;
+    }
+
+    /* Animation de secousse en cas d'erreur */
+    @keyframes shakeError {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+    .animate-shake {
+      animation: shakeError 0.42s ease-in-out;
+    }
+
+    /* Animation d'apparition douce */
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.88); }
+      70% { transform: scale(1.04); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    .animate-pop {
+      animation: popIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Animation de tracé des flèches arrondies (lunettes d'accord) */
+    @keyframes drawArc {
+      0% {
+        stroke-dashoffset: 600;
+        opacity: 0.25;
+      }
+      100% {
+        stroke-dashoffset: 0;
+        opacity: 1;
+      }
+    }
+    .arc-animated {
+      stroke-dasharray: 600;
+      stroke-dashoffset: 0;
+      animation: drawArc 0.65s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+    }
+
+    /* Animation confettis légers sur l'écran final */
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-8px); }
+    }
+    .animate-float {
+      animation: floatSlow 2.6s ease-in-out infinite;
+    }
+
+    /* Crochets typographiques des groupes du nom */
+    .gn-bracket {
+      font-family: 'Nunito', sans-serif;
+      font-weight: 900;
+      line-height: 1;
+      user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-sky-50 via-white to-violet-50 text-slate-800 antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react-classic">
+    const { useState, useEffect, useLayoutEffect, useRef, useCallback } = React;
+
+    /* =========================================================================
+       1. UTILITAIRE AUDIO DOUX (Web Audio API sans dépendance externe)
+       ========================================================================= */
+    const playTone = (type, soundEnabled) => {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        const beep = (freq, startOffset, duration, wave = 'sine', gainVal = 0.08) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, now + startOffset);
+          gain.gain.setValueAtTime(0.001, now + startOffset);
+          gain.gain.exponentialRampToValueAtTime(gainVal, now + startOffset + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + startOffset);
+          osc.stop(now + startOffset + duration + 0.02);
+        };
+
+        if (type === 'success') {
+          beep(587.33, 0, 0.14, 'triangle', 0.09);
+          beep(880.0, 0.09, 0.2, 'triangle', 0.09);
+        } else if (type === 'stepComplete') {
+          beep(523.25, 0, 0.12, 'triangle', 0.09);
+          beep(659.25, 0.1, 0.12, 'triangle', 0.09);
+          beep(783.99, 0.2, 0.24, 'triangle', 0.1);
+        } else if (type === 'celebrate') {
+          beep(523.25, 0, 0.12, 'triangle', 0.09);
+          beep(659.25, 0.1, 0.12, 'triangle', 0.09);
+          beep(783.99, 0.2, 0.14, 'triangle', 0.09);
+          beep(1046.5, 0.32, 0.35, 'triangle', 0.1);
+        } else if (type === 'error') {
+          beep(230, 0, 0.16, 'sine', 0.08);
+          beep(190, 0.1, 0.18, 'sine', 0.07);
+        }
+      } catch (e) {
+        // Ignorer silencieusement si l'audio est bloqué par le navigateur
+      }
+    };
+
+    /* =========================================================================
+       2. DONNÉES PÉDAGOGIQUES — 15 PHRASES SUR LE THÈME DE L'ÉCOLE (4e année)
+       Chaque phrase est découpée en segments :
+       - type: 'gn' (contient une liste de mots du GN avec rôle, radical, terminaison)
+       - type: 'word' (mot hors GN : verbe, adverbe, etc.)
+       - type: 'punct' (virgule ou point final)
+       ========================================================================= */
+    const SENTENCES = [
+      // --- NIVEAU 1 : 1 GN simple (Phrases 1 à 6) ---
+      {
+        id: 1,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Regarde tout au début de la phrase (le L majuscule) et tout à la fin (le point).',
+        hintStep2: 'Le groupe du nom répond à « Qui est-ce qui dessine ? » : 3 mots ensemble.',
+        hintStep3: 'Le nom noyau (chef) désigne les personnes : qui sont-ils ?',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's1-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's1-w0', text: 'Les', stem: 'Les', ending: '', role: 'det', isFirstWord: true },
+              { id: 's1-w1', text: 'petits', stem: 'petit', ending: 's', role: 'adj' },
+              { id: 's1-w2', text: 'élèves', stem: 'élève', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's1-w3', text: 'dessinent', roleLabel: 'verbe' },
+          { type: 'word', id: 's1-w4', text: 'calmement', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's1-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 2,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Touche la majuscule « L » au début et le point « . » à la fin.',
+        hintStep2: 'Encadre les 3 mots qui parlent de la personne qui explique.',
+        hintStep3: 'Quel mot est le nom chef (la personne) dans le GN ?',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's2-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's2-w0', text: 'La', stem: 'La', ending: '', role: 'det', isFirstWord: true },
+              { id: 's2-w1', text: 'gentille', stem: 'gentil', ending: 'le', role: 'adj' },
+              { id: 's2-w2', text: 'enseignante', stem: 'enseignant', ending: 'e', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's2-w3', text: 'explique', roleLabel: 'verbe' },
+          { type: 'word', id: 's2-w4', text: 'clairement', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's2-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 3,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Trouve la majuscule « M » au début et le point final.',
+        hintStep2: 'Quels 3 mots désignent les objets scolaires qui brillent ?',
+        hintStep3: 'Quel mot est le nom de l’objet dans le groupe du nom ?',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's3-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's3-w0', text: 'Mes', stem: 'Mes', ending: '', role: 'det', isFirstWord: true },
+              { id: 's3-w1', text: 'nouveaux', stem: 'nouveau', ending: 'x', role: 'adj' },
+              { id: 's3-w2', text: 'cahiers', stem: 'cahier', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's3-w3', text: 'brillent', roleLabel: 'verbe' },
+          { type: 'word', id: 's3-w4', text: 'déjà', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's3-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 4,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Touche le « U » majuscule au début et le point à la fin.',
+        hintStep2: 'Attention ! Ce GN contient 4 mots : un déterminant, un nom et DEUX adjectifs !',
+        hintStep3: 'Le nom chef se trouve entre les deux adjectifs (« grande » et « lumineuse »).',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's4-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's4-w0', text: 'Une', stem: 'Une', ending: '', role: 'det', isFirstWord: true },
+              { id: 's4-w1', text: 'grande', stem: 'grand', ending: 'e', role: 'adj' },
+              { id: 's4-w2', text: 'classe', stem: 'classe', ending: '', role: 'nom', isNucleus: true },
+              { id: 's4-w3', text: 'lumineuse', stem: 'lumineus', ending: 'e', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's4-w4', text: 'ouvre', roleLabel: 'verbe' },
+          { type: 'word', id: 's4-w5', text: 'tôt', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's4-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 5,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Touche le « C » majuscule au début et le point final.',
+        hintStep2: 'Ce GN comporte 4 mots : « Ces belles affiches colorées ».',
+        hintStep3: 'De quoi parle-t-on ? Touche le nom noyau entre « belles » et « colorées ».',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's5-gn1',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's5-w0', text: 'Ces', stem: 'Ces', ending: '', role: 'det', isFirstWord: true },
+              { id: 's5-w1', text: 'belles', stem: 'bell', ending: 'es', role: 'adj' },
+              { id: 's5-w2', text: 'affiches', stem: 'affiche', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's5-w3', text: 'colorées', stem: 'coloré', ending: 'es', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's5-w4', text: 'décorent', roleLabel: 'verbe' },
+          { type: 'word', id: 's5-w5', text: 'bien', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's5-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 6,
+        level: 1,
+        levelLabel: 'Niveau 1 • Découverte',
+        hintStep1: 'Touche la majuscule « C » et le point d’exclamation « ! » à la fin.',
+        hintStep2: 'Sélectionne les 4 mots du GN (déterminant + adjectif + nom + adjectif).',
+        hintStep3: 'Quel est l’objet qui sonne ? C’est lui le nom noyau !',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's6-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's6-w0', text: 'Cette', stem: 'Cette', ending: '', role: 'det', isFirstWord: true },
+              { id: 's6-w1', text: 'petite', stem: 'petit', ending: 'e', role: 'adj' },
+              { id: 's6-w2', text: 'cloche', stem: 'cloche', ending: '', role: 'nom', isNucleus: true },
+              { id: 's6-w3', text: 'brillante', stem: 'brillant', ending: 'e', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's6-w4', text: 'sonne', roleLabel: 'verbe' },
+          { type: 'word', id: 's6-w5', text: 'fort', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's6-p1', text: '!', punctKind: 'point' }
+        ]
+      },
+
+      // --- NIVEAU 2 : Virgule et/ou 2 GN (Phrases 7 à 12) ---
+      {
+        id: 7,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Il y a 3 éléments à toucher : la majuscule « A », la virgule « , » et le point « . ».',
+        hintStep2: '« Aujourd’hui » est un adverbe. Encadre les 3 mots qui parlent des personnes qui courent.',
+        hintStep3: 'Touche le nom noyau qui commande l’accord de « les » et « jeunes ».',
+        segments: [
+          { type: 'word', id: 's7-w0', text: "Aujourd'hui", roleLabel: 'adverbe', isFirstWord: true },
+          { type: 'punct', id: 's7-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's7-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's7-w1', text: 'les', stem: 'les', ending: '', role: 'det' },
+              { id: 's7-w2', text: 'jeunes', stem: 'jeune', ending: 's', role: 'adj' },
+              { id: 's7-w3', text: 'sportifs', stem: 'sportif', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's7-w4', text: 'courent', roleLabel: 'verbe' },
+          { type: 'word', id: 's7-w5', text: 'vite', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's7-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 8,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Repère la majuscule « D », la virgule après « Doucement » et le point final.',
+        hintStep2: 'Sélectionne les 3 mots du groupe du nom (« nos meilleurs amis »).',
+        hintStep3: 'Quel mot est le nom chef dans ce groupe du nom ?',
+        segments: [
+          { type: 'word', id: 's8-w0', text: 'Doucement', roleLabel: 'adverbe', isFirstWord: true },
+          { type: 'punct', id: 's8-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's8-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's8-w1', text: 'nos', stem: 'nos', ending: '', role: 'det' },
+              { id: 's8-w2', text: 'meilleurs', stem: 'meilleur', ending: 's', role: 'adj' },
+              { id: 's8-w3', text: 'amis', stem: 'ami', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's8-w4', text: 'travaillent', roleLabel: 'verbe' },
+          { type: 'word', id: 's8-w5', text: 'ensemble', roleLabel: 'adverbe' },
+          { type: 'punct', id: 's8-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 9,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Touche la majuscule « L » au début et le point à la fin.',
+        hintStep2: 'Défi : il y a DEUX groupes du nom dans cette phrase ! Un avant le verbe « écoutent », et un après.',
+        hintStep3: 'Touche le nom noyau dans chacun des 2 groupes du nom encadrés.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's9-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's9-w0', text: 'Les', stem: 'Les', ending: '', role: 'det', isFirstWord: true },
+              { id: 's9-w1', text: 'élèves', stem: 'élève', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's9-w2', text: 'attentifs', stem: 'attentif', ending: 's', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's9-w3', text: 'écoutent', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's9-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's9-w4', text: 'une', stem: 'une', ending: '', role: 'det' },
+              { id: 's9-w5', text: 'longue', stem: 'longu', ending: 'e', role: 'adj' },
+              { id: 's9-w6', text: 'histoire', stem: 'histoire', ending: '', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'punct', id: 's9-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 10,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Touche la majuscule « L » et le point à la fin de la phrase.',
+        hintStep2: 'Encadre les 2 groupes du nom : un avant « félicite » et un après « félicite ».',
+        hintStep3: 'Repère le nom chef dans chaque GN pour tracer les lunettes d’accord.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's10-gn1',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's10-w0', text: 'La', stem: 'La', ending: '', role: 'det', isFirstWord: true },
+              { id: 's10-w1', text: 'directrice', stem: 'directrice', ending: '', role: 'nom', isNucleus: true },
+              { id: 's10-w2', text: 'souriante', stem: 'souriant', ending: 'e', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's10-w3', text: 'félicite', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's10-gn2',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's10-w4', text: 'les', stem: 'les', ending: '', role: 'det' },
+              { id: 's10-w5', text: 'grands', stem: 'grand', ending: 's', role: 'adj' },
+              { id: 's10-w6', text: 'gagnants', stem: 'gagnant', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'punct', id: 's10-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 11,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Touche la majuscule « M » au début et le point final.',
+        hintStep2: 'Il y a 2 GN : le premier compte 3 mots, et le deuxième compte 4 mots !',
+        hintStep3: 'Touche le nom noyau dans les deux GN (« camarades » et « plante »).',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's11-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's11-w0', text: 'Mes', stem: 'Mes', ending: '', role: 'det', isFirstWord: true },
+              { id: 's11-w1', text: 'camarades', stem: 'camarade', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's11-w2', text: 'curieux', stem: 'curieu', ending: 'x', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's11-w3', text: 'observent', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's11-gn2',
+            agreementCode: 'f.s.',
+            agreementLabel: 'Féminin singulier',
+            words: [
+              { id: 's11-w4', text: 'une', stem: 'une', ending: '', role: 'det' },
+              { id: 's11-w5', text: 'petite', stem: 'petit', ending: 'e', role: 'adj' },
+              { id: 's11-w6', text: 'plante', stem: 'plante', ending: '', role: 'nom', isNucleus: true },
+              { id: 's11-w7', text: 'verte', stem: 'vert', ending: 'e', role: 'adj' }
+            ]
+          },
+          { type: 'punct', id: 's11-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 12,
+        level: 2,
+        levelLabel: 'Niveau 2 • Entraînement',
+        hintStep1: 'Touche le « L » majuscule et le point final.',
+        hintStep2: 'Encadre les 2 GN autour du verbe « remplissent » (4 mots au début, 3 mots à la fin).',
+        hintStep3: 'Trouve le nom noyau de chaque GN pour faire apparaître les accords.',
+        segments: [
+          {
+            type: 'gn',
+            gnId: 's12-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's12-w0', text: 'Les', stem: 'Les', ending: '', role: 'det', isFirstWord: true },
+              { id: 's12-w1', text: 'nouveaux', stem: 'nouveau', ending: 'x', role: 'adj' },
+              { id: 's12-w2', text: 'crayons', stem: 'crayon', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's12-w3', text: 'bleus', stem: 'bleu', ending: 's', role: 'adj' }
+            ]
+          },
+          { type: 'word', id: 's12-w4', text: 'remplissent', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's12-gn2',
+            agreementCode: 'm.s.',
+            agreementLabel: 'Masculin singulier',
+            words: [
+              { id: 's12-w5', text: 'le', stem: 'le', ending: '', role: 'det' },
+              { id: 's12-w6', text: 'grand', stem: 'grand', ending: '', role: 'adj' },
+              { id: 's12-w7', text: 'bureau', stem: 'bureau', ending: '', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'punct', id: 's12-p1', text: '.', punctKind: 'point' }
+        ]
+      },
+
+      // --- NIVEAU 3 : Défi Expert — Virgule + 2 GN + Accords riches (Phrases 13 à 15) ---
+      {
+        id: 13,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        hintStep1: 'N’oublie aucun signe : la majuscule « D », la virgule « , » et le point « . ».',
+        hintStep2: 'Trouve les 2 GN féminin pluriel ! Attention : « deux » est un déterminant numéral.',
+        hintStep3: 'Touche le nom chef dans chacun des deux GN au féminin pluriel.',
+        segments: [
+          { type: 'word', id: 's13-w0', text: 'Demain', roleLabel: 'adverbe', isFirstWord: true },
+          { type: 'punct', id: 's13-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's13-gn1',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's13-w1', text: 'les', stem: 'les', ending: '', role: 'det' },
+              { id: 's13-w2', text: 'courageuses', stem: 'courageus', ending: 'es', role: 'adj' },
+              { id: 's13-w3', text: 'nageuses', stem: 'nageuse', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's13-w4', text: 'gagneront', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's13-gn2',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's13-w5', text: 'deux', stem: 'deux', ending: '', role: 'det' },
+              { id: 's13-w6', text: 'belles', stem: 'bell', ending: 'es', role: 'adj' },
+              { id: 's13-w7', text: 'médailles', stem: 'médaille', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'punct', id: 's13-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 14,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        hintStep1: 'Repère les 3 cibles : la majuscule « S », la virgule et le point final.',
+        hintStep2: 'Encadre les 2 GN autour du verbe « terminent ». Attention au déterminant « leurs » !',
+        hintStep3: 'Touche les 2 noms noyaux pour relier tous les accords au féminin pluriel.',
+        segments: [
+          { type: 'word', id: 's14-w0', text: 'Soudain', roleLabel: 'adverbe', isFirstWord: true },
+          { type: 'punct', id: 's14-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's14-gn1',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's14-w1', text: 'les', stem: 'les', ending: '', role: 'det' },
+              { id: 's14-w2', text: 'brillantes', stem: 'brillant', ending: 'es', role: 'adj' },
+              { id: 's14-w3', text: 'chercheuses', stem: 'chercheuse', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's14-w4', text: 'terminent', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's14-gn2',
+            agreementCode: 'f.p.',
+            agreementLabel: 'Féminin pluriel',
+            words: [
+              { id: 's14-w5', text: 'leurs', stem: 'leur', ending: 's', role: 'det' },
+              { id: 's14-w6', text: 'expériences', stem: 'expérience', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's14-w7', text: 'intéressantes', stem: 'intéressant', ending: 'es', role: 'adj' }
+            ]
+          },
+          { type: 'punct', id: 's14-p2', text: '.', punctKind: 'point' }
+        ]
+      },
+      {
+        id: 15,
+        level: 3,
+        levelLabel: 'Niveau 3 • Expert',
+        hintStep1: 'Dernière phrase ! Touche la majuscule « E », la virgule et le point d’exclamation « ! ».',
+        hintStep2: 'Trouve les 2 GN : un de 3 mots avant « accordent » et un de 4 mots après !',
+        hintStep3: 'Touche les 2 noms noyaux (« musiciens » et « instruments ») pour réussir le défi !',
+        segments: [
+          { type: 'word', id: 's15-w0', text: 'Ensemble', roleLabel: 'adverbe', isFirstWord: true },
+          { type: 'punct', id: 's15-p1', text: ',', punctKind: 'virgule' },
+          {
+            type: 'gn',
+            gnId: 's15-gn1',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's15-w1', text: 'les', stem: 'les', ending: '', role: 'det' },
+              { id: 's15-w2', text: 'jeunes', stem: 'jeune', ending: 's', role: 'adj' },
+              { id: 's15-w3', text: 'musiciens', stem: 'musicien', ending: 's', role: 'nom', isNucleus: true }
+            ]
+          },
+          { type: 'word', id: 's15-w4', text: 'accordent', roleLabel: 'verbe' },
+          {
+            type: 'gn',
+            gnId: 's15-gn2',
+            agreementCode: 'm.p.',
+            agreementLabel: 'Masculin pluriel',
+            words: [
+              { id: 's15-w5', text: 'leurs', stem: 'leur', ending: 's', role: 'det' },
+              { id: 's15-w6', text: 'beaux', stem: 'beau', ending: 'x', role: 'adj' },
+              { id: 's15-w7', text: 'instruments', stem: 'instrument', ending: 's', role: 'nom', isNucleus: true },
+              { id: 's15-w8', text: 'neufs', stem: 'neuf', ending: 's', role: 'adj' }
+            ]
+          },
+          { type: 'punct', id: 's15-p2', text: '!', punctKind: 'point' }
+        ]
+      }
+    ];
+
+    /* =========================================================================
+       3. ICÔNES SVG INTERNES (Fiables hors-ligne, haute netteté sur TNI)
+       ========================================================================= */
+    const IconCheck = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    );
+
+    const IconLightbulb = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+      </svg>
+    );
+
+    const IconSoundOn = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+      </svg>
+    );
+
+    const IconSoundOff = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+      </svg>
+    );
+
+    const IconArrowRight = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+      </svg>
+    );
+
+    const IconArrowLeft = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M11 17l-5-5m0 0l5-5m-5 5h12" />
+      </svg>
+    );
+
+    const IconCrown = ({ className = 'w-4 h-4' }) => (
+      <svg className={className} fill="currentColor" viewBox="0 0 24 24">
+        <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+      </svg>
+    );
+
+    const IconStar = ({ filled = true, className = 'w-6 h-6' }) => (
+      <svg className={className} fill={filled ? 'currentColor' : 'none'} viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+      </svg>
+    );
+
+    const IconRefresh = ({ className = 'w-5 h-5' }) => (
+      <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.4">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+      </svg>
+    );
+
+    /* =========================================================================
+       4. COMPOSANT : GROUPE DU NOM AVEC FLÈCHES ARRONDIESSVG ("LUNETTES")
+       Calcule dynamiquement les coordonnées exactes à partir de la FIN du nom
+       vers le déterminant et la terminaison de chaque adjectif du GN.
+       ========================================================================= */
+    const GnBlock = ({
+      gn,
+      currentStep,
+      foundPunctIds,
+      selectedGnWords,
+      isGnFramed,
+      isNucleusFound,
+      wrongTokenKey,
+      onClickCapital,
+      onClickWord,
+      showRolesBelow = false,
+      compact = false
+    }) => {
+      const containerRef = useRef(null);
+      const anchorEndRef = useRef(null);
+      const targetRefs = useRef({});
+      const [arcs, setArcs] = useState([]);
+      const [svgSize, setSvgSize] = useState({ width: 0, height: 0 });
+
+      // Mesure précise des positions des mots pour tracer des flèches arrondies parfaites
+      const computeArcs = useCallback(() => {
+        if (!isNucleusFound || !containerRef.current || !anchorEndRef.current) {
+          setArcs([]);
+          return;
+        }
+        const gnRect = containerRef.current.getBoundingClientRect();
+        const startRect = anchorEndRef.current.getBoundingClientRect();
+
+        if (gnRect.width === 0) return;
+
+        // Point de départ : exactement à la FIN du nom (noyau)
+        const startX = startRect.left + startRect.width / 2 - gnRect.left;
+        const startY = startRect.top - gnRect.top - 4;
+
+        const targets = gn.words
+          .filter((w) => !w.isNucleus && targetRefs.current[w.id])
+          .map((w) => {
+            const tRect = targetRefs.current[w.id].getBoundingClientRect();
+            const endX = tRect.left + tRect.width / 2 - gnRect.left;
+            const endY = tRect.top - gnRect.top - 7;
+            const dist = Math.abs(endX - startX);
+            const side = endX < startX ? 'left' : 'right';
+            return { id: w.id, role: w.role, endX, endY, dist, side };
+          });
+
+        // Trier par distance par côté afin d'étager élégamment les arcs sans chevauchement
+        const leftTargets = targets.filter((t) => t.side === 'left').sort((a, b) => a.dist - b.dist);
+        const rightTargets = targets.filter((t) => t.side === 'right').sort((a, b) => a.dist - b.dist);
+
+        const buildPath = (t, rank) => {
+          const arcLift = (compact ? 28 : 32) + rank * (compact ? 16 : 22);
+          const midX = (startX + t.endX) / 2;
+          const peakY = Math.max(8, Math.min(startY, t.endY) - arcLift);
+          const ctrlY = 2 * peakY - 0.5 * (startY + t.endY);
+          const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${t.endX.toFixed(1)} ${t.endY.toFixed(1)}`;
+          return {
+            id: t.id,
+            d,
+            startX,
+            startY,
+            endX: t.endX,
+            endY: t.endY,
+            color: t.role === 'det' ? '#9333ea' : '#db2777'
+          };
+        };
+
+        const computed = [
+          ...leftTargets.map((t, idx) => buildPath(t, idx)),
+          ...rightTargets.map((t, idx) => buildPath(t, idx))
+        ];
+
+        setSvgSize({ width: gnRect.width, height: gnRect.height });
+        setArcs(computed);
+      }, [isNucleusFound, gn.words, compact]);
+
+      useLayoutEffect(() => {
+        computeArcs();
+        const timer = setTimeout(computeArcs, 90);
+        let ro = null;
+        if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+          ro = new ResizeObserver(() => computeArcs());
+          ro.observe(containerRef.current);
+        }
+        window.addEventListener('resize', computeArcs);
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(computeArcs);
+        }
+        return () => {
+          clearTimeout(timer);
+          window.removeEventListener('resize', computeArcs);
+          if (ro) ro.disconnect();
+        };
+      }, [computeArcs, currentStep]);
+
+      // Styles du conteneur GN selon l'étape et l'état d'encadrement
+      const wrapperClasses = isGnFramed
+        ? `relative inline-flex flex-wrap items-baseline rounded-2xl border-2 transition-all duration-300 ${
+            compact ? 'gap-x-1.5 xl:gap-x-2.5 px-2.5 xl:px-3.5 pb-5' : 'gap-x-2.5 sm:gap-x-3.5 px-3 sm:px-4 pb-6'
+          } ${
+            isNucleusFound
+              ? 'border-violet-400 bg-violet-50/80 shadow-md shadow-violet-100 ' +
+                (compact ? 'pt-12' : 'pt-20 sm:pt-24')
+              : 'border-blue-500 bg-blue-50/75 shadow-sm ' +
+                (currentStep === 3 ? (compact ? 'pt-12' : 'pt-20 sm:pt-24') : 'pt-2.5')
+          }`
+        : `relative inline-flex flex-wrap items-baseline rounded-2xl border-2 border-transparent transition-all duration-200 ${
+            compact ? 'gap-x-1.5 xl:gap-x-2.5' : 'gap-x-2.5 sm:gap-x-3.5'
+          } ${
+            currentStep === 3 ? (compact ? 'pt-12' : 'pt-20') : 'py-1'
+          }`;
+
+      const arrowMarkerIdPurple = `arrow-purple-${gn.gnId}`;
+      const arrowMarkerIdPink = `arrow-pink-${gn.gnId}`;
+
+      return (
+        <span ref={containerRef} className={wrapperClasses}>
+          {/* Calque SVG des flèches arrondies ("Lunettes" d'accord) */}
+          {isNucleusFound && arcs.length > 0 && (
+            <svg
+              width={svgSize.width}
+              height={svgSize.height}
+              overflow="visible"
+              className="pointer-events-none absolute inset-0 z-20"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  id={arrowMarkerIdPurple}
+                  viewBox="0 0 10 10"
+                  refX="7"
+                  refY="5"
+                  markerWidth="6.5"
+                  markerHeight="6.5"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#9333ea" />
+                </marker>
+                <marker
+                  id={arrowMarkerIdPink}
+                  viewBox="0 0 10 10"
+                  refX="7"
+                  refY="5"
+                  markerWidth="6.5"
+                  markerHeight="6.5"
+                  orient="auto"
+                >
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#db2777" />
+                </marker>
+              </defs>
+
+              {arcs.map((arc) => (
+                <path
+                  key={arc.id}
+                  d={arc.d}
+                  fill="none"
+                  stroke={arc.color}
+                  strokeWidth={compact ? '3' : '3.5'}
+                  strokeLinecap="round"
+                  markerEnd={`url(#${arc.color === '#9333ea' ? arrowMarkerIdPurple : arrowMarkerIdPink})`}
+                  className="arc-animated"
+                />
+              ))}
+
+              {/* Point d'origine lumineux à la fin du nom noyau */}
+              <circle
+                cx={arcs[0].startX}
+                cy={arcs[0].startY}
+                r={compact ? '4.5' : '5.5'}
+                fill="#7c3aed"
+                stroke="#ffffff"
+                strokeWidth="2"
+              />
+            </svg>
+          )}
+
+          {/* Crochet ouvrant [ dès que le GN est encadré */}
+          {isGnFramed && (
+            <span
+              className={`gn-bracket select-none ${
+                compact ? 'text-2xl xl:text-3xl' : 'text-3xl sm:text-4xl'
+              } ${isNucleusFound ? 'text-violet-600' : 'text-blue-600'} animate-pop`}
+              aria-hidden="true"
+            >
+              [
+            </span>
+          )}
+
+          {/* Mots composant le GN */}
+          {gn.words.map((word) => {
+            const isWordSelectedStep2 = selectedGnWords.includes(word.id);
+            const isWrong = wrongTokenKey === word.id;
+            const capKey = `cap-${word.id}`;
+            const isCapFound = foundPunctIds.includes(capKey);
+            const firstChar = word.text.charAt(0);
+            const restChars = word.text.slice(1);
+
+            // Style dynamique de chaque mot selon l'étape
+            let wordBtnClass =
+              `relative inline-flex items-baseline rounded-xl ${compact ? 'px-1.5 py-0.5' : 'px-2 py-1'} transition-all duration-200 cursor-pointer select-none focus:outline-none `;
+
+            if (isWrong) {
+              wordBtnClass += 'animate-shake bg-rose-100 text-rose-800 ring-2 ring-rose-500 ';
+            } else if (currentStep === 3 && isNucleusFound && word.isNucleus) {
+              wordBtnClass += 'bg-violet-600 text-white font-extrabold shadow-md shadow-violet-200 ring-2 ring-violet-300 ';
+            } else if (currentStep === 3 && isNucleusFound && !word.isNucleus) {
+              wordBtnClass += 'bg-white text-slate-800 font-bold ring-2 ring-fuchsia-200 ';
+            } else if (currentStep === 3 && !isNucleusFound) {
+              wordBtnClass += 'bg-white hover:bg-violet-100 hover:text-violet-900 text-slate-800 font-bold ring-2 ring-blue-200 hover:ring-violet-400 active:scale-95 ';
+            } else if (currentStep === 2 && isGnFramed) {
+              wordBtnClass += 'bg-blue-600 text-white font-bold shadow-sm ';
+            } else if (currentStep === 2 && isWordSelectedStep2) {
+              wordBtnClass += 'bg-sky-500 text-white font-bold shadow-sm ring-2 ring-sky-300 animate-pop ';
+            } else if (currentStep === 2) {
+              wordBtnClass += 'hover:bg-blue-100/80 hover:text-blue-900 text-slate-800 font-bold active:scale-95 ';
+            } else {
+              wordBtnClass += 'text-slate-800 font-bold hover:bg-slate-100 ';
+            }
+
+            // Affichage spécial de la terminaison à l'étape 3 quand le noyau est trouvé
+            const showEndingSplit = isNucleusFound && word.ending && word.ending.length > 0;
+            const roleText = word.role === 'det' ? 'Dét.' : word.role === 'adj' ? 'Adj.' : 'Nom chef';
+
+            return (
+              <span key={word.id} className="relative inline-flex flex-col items-center">
+                {/* Contenu du mot — toujours premier élément pour garder l'alignement sur la même ligne de base */}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    if (currentStep === 1 && word.isFirstWord) {
+                      onClickWord(word, gn.gnId);
+                    } else {
+                      onClickWord(word, gn.gnId);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onClickWord(word, gn.gnId);
+                    }
+                  }}
+                  className={wordBtnClass}
+                >
+                  {/* Cas 1 : Premier mot de la phrase — la majuscule est cliquable séparément à l'étape 1 */}
+                  {word.isFirstWord ? (
+                    <span className="inline-flex items-baseline">
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
+                          if (currentStep === 1) {
+                            e.stopPropagation();
+                            onClickCapital(word.id);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (currentStep === 1 && (e.key === 'Enter' || e.key === ' ')) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onClickCapital(word.id);
+                          }
+                        }}
+                        className={`inline-block rounded-lg transition-all duration-200 ${
+                          isCapFound
+                            ? currentStep === 1
+                              ? 'bg-amber-400 text-amber-950 px-2 py-0.5 ring-2 ring-amber-600 font-black shadow-sm animate-pop'
+                              : 'underline decoration-amber-500 decoration-4 underline-offset-4'
+                            : currentStep === 1
+                            ? 'px-1.5 py-0.5 hover:bg-amber-200/80 hover:ring-2 hover:ring-amber-400 cursor-pointer'
+                            : ''
+                        }`}
+                      >
+                        {firstChar}
+                      </span>
+                      {/* Reste du mot (avec ou sans terminaison colorée) */}
+                      {showEndingSplit ? (
+                        <span className="inline-flex items-baseline">
+                          <span>{word.stem.slice(1)}</span>
+                          <span
+                            ref={(el) => {
+                              if (word.isNucleus) anchorEndRef.current = el;
+                              else targetRefs.current[word.id] = el;
+                            }}
+                            className={`ml-0.5 rounded-md px-1 font-black ${
+                              word.isNucleus
+                                ? 'bg-amber-300 text-violet-950'
+                                : 'bg-fuchsia-500 text-white'
+                            }`}
+                          >
+                            {word.ending}
+                          </span>
+                        </span>
+                      ) : (
+                        <span
+                          ref={(el) => {
+                            if (!word.isNucleus && word.role === 'det') {
+                              targetRefs.current[word.id] = el;
+                            }
+                          }}
+                        >
+                          {restChars}
+                          {/* Ancre invisible à la fin si pas de terminaison séparée */}
+                          {word.isNucleus && (
+                            <span ref={anchorEndRef} className="inline-block w-1 h-4 align-top" />
+                          )}
+                          {!word.isNucleus && word.role === 'adj' && (
+                            <span
+                              ref={(el) => {
+                                targetRefs.current[word.id] = el;
+                              }}
+                              className="inline-block w-1 h-4 align-top"
+                            />
+                          )}
+                        </span>
+                      )}
+                    </span>
+                  ) : showEndingSplit ? (
+                    /* Cas 2 : Mot avec terminaison d'accord mise en valeur (ex: petit + s, chat + s) */
+                    <span className="inline-flex items-baseline">
+                      <span>{word.stem}</span>
+                      <span
+                        ref={(el) => {
+                          if (word.isNucleus) anchorEndRef.current = el;
+                          else targetRefs.current[word.id] = el;
+                        }}
+                        className={`ml-0.5 rounded-md px-1 font-black ${
+                          word.isNucleus
+                            ? 'bg-amber-300 text-violet-950 shadow-sm'
+                            : 'bg-fuchsia-500 text-white shadow-sm'
+                        }`}
+                      >
+                        {word.ending}
+                      </span>
+                    </span>
+                  ) : (
+                    /* Cas 3 : Mot normal sans terminaison détachée */
+                    <span
+                      ref={(el) => {
+                        if (!word.isNucleus && word.role === 'det') {
+                          targetRefs.current[word.id] = el;
+                        }
+                      }}
+                      className="inline-flex items-baseline"
+                    >
+                      <span>{word.text}</span>
+                      {word.isNucleus && (
+                        <span ref={anchorEndRef} className="inline-block w-0.5 self-stretch" />
+                      )}
+                      {!word.isNucleus && word.role === 'adj' && (
+                        <span
+                          ref={(el) => {
+                            targetRefs.current[word.id] = el;
+                          }}
+                          className="inline-block w-1 h-4 align-top"
+                        />
+                      )}
+                    </span>
+                  )}
+                </span>
+
+                {/* Étiquettes grammaticales sous les mots (Onglet 1 ou après accord trouvé) */}
+                {(showRolesBelow || isNucleusFound) && (
+                  <span
+                    className={`rounded-full font-extrabold tracking-wide whitespace-nowrap ${
+                      compact ? 'mt-1 px-1.5 py-0.5 text-[10px] xl:text-xs' : 'mt-1.5 px-2.5 py-0.5 text-xs'
+                    } ${
+                      word.role === 'nom' && isNucleusFound
+                        ? 'inline-flex items-center gap-1 bg-amber-400 text-amber-950 uppercase shadow-sm animate-pop'
+                        : word.role === 'nom'
+                        ? 'bg-violet-200 text-violet-900'
+                        : word.role === 'det'
+                        ? 'bg-purple-100 text-purple-800'
+                        : 'bg-pink-100 text-pink-800'
+                    }`}
+                  >
+                    {word.role === 'nom' && isNucleusFound ? (
+                      <>
+                        <IconCrown className={compact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
+                        <span>{compact ? 'Noyau' : 'Noyau • Nom'}</span>
+                      </>
+                    ) : (
+                      roleText
+                    )}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+
+          {/* Crochet fermant ] */}
+          {isGnFramed && (
+            <span
+              className={`gn-bracket select-none ${
+                compact ? 'text-2xl xl:text-3xl' : 'text-3xl sm:text-4xl'
+              } ${isNucleusFound ? 'text-violet-600' : 'text-blue-600'} animate-pop`}
+              aria-hidden="true"
+            >
+              ]
+            </span>
+          )}
+
+          {/* Étiquette d'accord en bas du cadre GN */}
+          {isGnFramed && (
+            <span
+              className={`absolute -bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-0.5 font-extrabold shadow-sm border ${
+                compact ? 'text-[11px]' : 'text-xs'
+              } ${
+                isNucleusFound
+                  ? 'bg-violet-600 text-white border-violet-700'
+                  : 'bg-blue-600 text-white border-blue-700'
+              }`}
+            >
+              {isNucleusFound ? `GN • ${gn.agreementLabel} (${gn.agreementCode})` : 'GN ✓'}
+            </span>
+          )}
+        </span>
+      );
+    };
+
+    /* =========================================================================
+       5. ONGLET 1 : DÉCOUVERTE — LES 3 ÉTAPES DU CODE DE CORRECTION
+       Présentation claire, aérée et interactive des 3 étapes + démonstrations.
+       ========================================================================= */
+    const DiscoveryTab = ({ onStartSimulator, soundEnabled }) => {
+      // États interactifs pour les 3 mini-démonstrations de l'onglet Découverte
+      const [demo1Found, setDemo1Found] = useState([]);
+      const [demo2Framed, setDemo2Framed] = useState(false);
+      const [demo3Linked, setDemo3Linked] = useState(false);
+
+      const demo2Gn = {
+        gnId: 'demo-gn-2',
+        agreementCode: 'm.s.',
+        agreementLabel: 'Masculin singulier',
+        words: [
+          { id: 'd2-w0', text: 'le', stem: 'le', ending: '', role: 'det' },
+          { id: 'd2-w1', text: 'gros', stem: 'gros', ending: '', role: 'adj' },
+          { id: 'd2-w2', text: 'chat', stem: 'chat', ending: '', role: 'nom', isNucleus: true }
+        ]
+      };
+
+      const demo3Gn = {
+        gnId: 'demo-gn-3',
+        agreementCode: 'm.p.',
+        agreementLabel: 'Masculin pluriel',
+        words: [
+          { id: 'd3-w0', text: 'les', stem: 'les', ending: '', role: 'det' },
+          { id: 'd3-w1', text: 'petits', stem: 'petit', ending: 's', role: 'adj' },
+          { id: 'd3-w2', text: 'chats', stem: 'chat', ending: 's', role: 'nom', isNucleus: true }
+        ]
+      };
+
+      const toggleDemo1Item = (key) => {
+        if (!demo1Found.includes(key)) {
+          setDemo1Found((prev) => [...prev, key]);
+          playTone('success', soundEnabled);
+        }
+      };
+
+      const toggleDemo2 = () => {
+        setDemo2Framed((prev) => {
+          const next = !prev;
+          if (next) playTone('success', soundEnabled);
+          return next;
+        });
+      };
+
+      const handleDemo3Click = (word) => {
+        if (word.isNucleus) {
+          setDemo3Linked(true);
+          playTone('stepComplete', soundEnabled);
+        } else {
+          playTone('error', soundEnabled);
+        }
+      };
+
+      const allDemoRevealed = demo1Found.length === 3 && demo2Framed && demo3Linked;
+
+      const toggleAllDemos = () => {
+        if (allDemoRevealed) {
+          setDemo1Found([]);
+          setDemo2Framed(false);
+          setDemo3Linked(false);
+        } else {
+          setDemo1Found(['cap', 'comma', 'dot']);
+          setDemo2Framed(true);
+          setDemo3Linked(true);
+          playTone('stepComplete', soundEnabled);
+        }
+      };
+
+      return (
+        <div className="space-y-3 sm:space-y-4 pb-3">
+          {/* Bannière compacte — Optimisée pour tout afficher d'un seul coup d'œil */}
+          <div className="rounded-3xl bg-white px-4 py-3 sm:px-6 sm:py-3.5 shadow-sm border-2 border-sky-100">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-extrabold text-sky-800">
+                    4e année • Affiche de présentation
+                  </span>
+                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900 break-words">
+                    Code de Correction : Les 3 Étapes
+                  </h2>
+                </div>
+                <p className="text-sm sm:text-base text-slate-600 leading-snug break-words">
+                  La méthode pas-à-pas pour bien corriger ton texte : clique sur les exemples pour tester en direct !
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleAllDemos}
+                  className="inline-flex items-center justify-center rounded-xl bg-slate-100 px-3.5 py-2.5 text-sm font-extrabold text-slate-700 border border-slate-200 hover:bg-slate-200 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  {allDemoRevealed ? 'Réinitialiser tout' : 'Tout montrer'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onStartSimulator}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 sm:px-5 py-2.5 text-sm sm:text-base font-extrabold text-white shadow-md shadow-emerald-200 hover:from-emerald-600 hover:to-teal-700 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <span>Simulateur (15 phrases)</span>
+                  <IconArrowRight className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Cartes des 3 étapes — Tout tient sur un seul écran : 3 colonnes sur ordinateur/TNI (lg+), et 2 colonnes (étape 3 sous la 1re) si l'espace manque */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 xl:gap-5 items-stretch">
+            {/* ==================== ÉTAPE 1 ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-amber-50 to-amber-100/80 p-4 xl:p-5 shadow-md border-2 border-amber-400 transition-all hover:shadow-lg gap-3 min-w-0">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 xl:h-12 xl:w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-2xl font-black text-white shadow-md shadow-amber-200">
+                  1
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-xl xl:text-2xl font-bold text-amber-950 break-words leading-tight">La Ponctuation</h3>
+                  <p className="text-sm xl:text-[15px] text-amber-950/85 leading-snug break-words">
+                    Je touche la <strong className="text-amber-800">Majuscule</strong> au début, et le <strong className="text-amber-800">point</strong> (ou la <strong className="text-amber-800">virgule</strong>).
+                  </p>
+                </div>
+              </div>
+
+              {/* Zone d'exemple interactif Étape 1 */}
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-3 xl:p-4 border-2 border-amber-200 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-amber-800">
+                    Exemple interactif :
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (demo1Found.length === 3) {
+                        setDemo1Found([]);
+                      } else {
+                        setDemo1Found(['cap', 'comma', 'dot']);
+                        playTone('success', soundEnabled);
+                      }
+                    }}
+                    className="rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900 border border-amber-300 hover:bg-amber-200 transition-colors cursor-pointer"
+                  >
+                    {demo1Found.length === 3 ? 'Réinitialiser' : 'Voir la réponse'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-2xl bg-amber-50/50 px-3 py-4 border border-amber-200 text-lg xl:text-xl font-bold text-slate-800 leading-relaxed flex flex-wrap items-center justify-center content-center gap-x-1 gap-y-1.5">
+                  <span className="inline-flex items-baseline">
+                    <button
+                      type="button"
+                      onClick={() => toggleDemo1Item('cap')}
+                      className={`rounded-lg px-1.5 py-0.5 transition-all cursor-pointer ${
+                        demo1Found.includes('cap')
+                          ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                          : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                      }`}
+                    >
+                      L
+                    </button>
+                    <span>e</span>
+                  </span>
+                  <span>matin</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleDemo1Item('comma')}
+                    className={`-ml-0.5 rounded-lg px-1.5 py-0.5 transition-all cursor-pointer ${
+                      demo1Found.includes('comma')
+                        ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                        : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                    }`}
+                  >
+                    ,
+                  </button>
+                  <span>Léo</span>
+                  <span>va</span>
+                  <span>à</span>
+                  <span>l’école</span>
+                  <span>pour</span>
+                  <span>apprendre</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleDemo1Item('dot')}
+                    className={`-ml-0.5 rounded-lg px-2 py-0.5 transition-all cursor-pointer ${
+                      demo1Found.includes('dot')
+                        ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 font-black animate-pop'
+                        : 'bg-white hover:bg-amber-200 ring-1 ring-amber-300'
+                    }`}
+                  >
+                    .
+                  </button>
+                </div>
+
+                <div className="min-h-[36px] flex items-center">
+                  {demo1Found.length === 3 ? (
+                    <div className="w-full inline-flex items-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs xl:text-sm font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-4 h-4 shrink-0" />
+                      <span>Bravo ! Majuscule, virgule et point vérifiés.</span>
+                    </div>
+                  ) : (
+                    <p className="text-xs xl:text-sm font-semibold text-amber-900/80 leading-snug">
+                      👆 Touche le <strong>L</strong>, la virgule <strong>,</strong> et le point <strong>.</strong>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 2 ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-blue-50 to-blue-100/80 p-4 xl:p-5 shadow-md border-2 border-blue-400 transition-all hover:shadow-lg gap-3 min-w-0">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 xl:h-12 xl:w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-2xl font-black text-white shadow-md shadow-blue-200">
+                  2
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-xl xl:text-2xl font-bold text-blue-950 break-words leading-tight">Groupes du Nom (GN)</h3>
+                  <p className="text-sm xl:text-[15px] text-blue-950/85 leading-snug break-words">
+                    J’encadre tous les mots qui forment le <strong className="text-blue-800">GN</strong> (déterminant, adjectifs, nom).
+                  </p>
+                </div>
+              </div>
+
+              {/* Zone d'exemple interactif Étape 2 */}
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-3 xl:p-4 border-2 border-blue-200 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-blue-800">
+                    Exemple interactif :
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleDemo2}
+                    className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-900 border border-blue-300 hover:bg-blue-200 transition-colors cursor-pointer"
+                  >
+                    {demo2Framed ? 'Retirer [ ]' : 'Encadrer le GN'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-2xl bg-blue-50/50 px-2.5 pt-4 pb-6 border border-blue-200 flex items-center justify-center text-lg xl:text-xl">
+                  <GnBlock
+                    gn={demo2Gn}
+                    currentStep={2}
+                    foundPunctIds={[]}
+                    selectedGnWords={demo2Framed ? ['d2-w0', 'd2-w1', 'd2-w2'] : []}
+                    isGnFramed={demo2Framed}
+                    isNucleusFound={false}
+                    wrongTokenKey={null}
+                    onClickCapital={() => {}}
+                    onClickWord={toggleDemo2}
+                    showRolesBelow={demo2Framed}
+                    compact={true}
+                  />
+                </div>
+
+                <div className="min-h-[36px] flex items-center">
+                  <p className="text-xs xl:text-sm font-semibold text-blue-900/80 leading-snug break-words">
+                    💡 Un GN réunit le <strong>nom</strong>, son <strong>déterminant</strong> et ses <strong>adjectifs</strong>.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* ==================== ÉTAPE 3 ==================== */}
+            <section className="flex flex-col justify-between rounded-3xl bg-gradient-to-b from-violet-50 to-violet-100/80 p-4 xl:p-5 shadow-md border-2 border-violet-400 transition-all hover:shadow-lg gap-3 min-w-0">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 xl:h-12 xl:w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-600 text-2xl font-black text-white shadow-md shadow-violet-200">
+                  3
+                </div>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-xl xl:text-2xl font-bold text-violet-950 break-words leading-tight">Accords (Lunettes)</h3>
+                  <p className="text-sm xl:text-[15px] text-violet-950/85 leading-snug break-words">
+                    Je touche le <strong className="text-violet-800">Noyau (chef)</strong> pour lier le déterminant et les terminaisons <strong className="text-violet-800">(fin du nom)</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {/* Zone d'exemple interactif Étape 3 */}
+              <div className="flex-1 flex flex-col justify-between rounded-2xl bg-white/95 p-3 xl:p-4 border-2 border-violet-200 gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-violet-800">
+                    Exemple interactif :
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemo3Linked((prev) => {
+                        const next = !prev;
+                        if (next) playTone('stepComplete', soundEnabled);
+                        return next;
+                      });
+                    }}
+                    className="rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-bold text-violet-900 border border-violet-300 hover:bg-violet-200 transition-colors cursor-pointer"
+                  >
+                    {demo3Linked ? 'Réinitialiser' : 'Voir les lunettes'}
+                  </button>
+                </div>
+
+                <div className="flex-1 rounded-2xl bg-violet-50/50 px-2 pt-3 pb-6 border border-violet-200 flex items-center justify-center text-[17px] xl:text-xl">
+                  <GnBlock
+                    gn={demo3Gn}
+                    currentStep={3}
+                    foundPunctIds={[]}
+                    selectedGnWords={['d3-w0', 'd3-w1', 'd3-w2']}
+                    isGnFramed={true}
+                    isNucleusFound={demo3Linked}
+                    wrongTokenKey={null}
+                    onClickCapital={() => {}}
+                    onClickWord={handleDemo3Click}
+                    showRolesBelow={demo3Linked}
+                    compact={true}
+                  />
+                </div>
+
+                <div className="min-h-[36px] flex items-center">
+                  {demo3Linked ? (
+                    <div className="w-full inline-flex items-center gap-1.5 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs xl:text-sm font-extrabold text-emerald-800 animate-pop">
+                      <IconCheck className="w-4 h-4 shrink-0" />
+                      <span>Super ! « chats » accorde « les » et « petits ».</span>
+                    </div>
+                  ) : (
+                    <p className="text-xs xl:text-sm font-semibold text-violet-900/80 leading-snug break-words">
+                      👆 Clique sur <strong>chats</strong> pour tracer les flèches arrondies !
+                    </p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Carte d'équilibre affichée uniquement en mode 2 colonnes (tablette / écran moyen) */}
+            <section className="hidden md:flex lg:hidden flex-col items-center justify-center text-center rounded-3xl bg-gradient-to-br from-emerald-50 via-white to-teal-50 p-5 shadow-md border-2 border-emerald-300 gap-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-white shadow-md shadow-emerald-200">
+                <IconStar className="w-8 h-8 text-white" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-xl font-bold text-emerald-950">Prêt à t’entraîner ?</h3>
+                <p className="text-sm font-semibold text-slate-600 max-w-xs">
+                  Applique les 3 étapes dans l’ordre sur 15 phrases scolaires interactives.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onStartSimulator}
+                className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-3 text-base font-extrabold text-white shadow-lg shadow-emerald-200 hover:from-emerald-600 hover:to-teal-700 active:scale-95 transition-all cursor-pointer"
+              >
+                <span>Lancer le simulateur</span>
+                <IconArrowRight className="w-5 h-5" />
+              </button>
+            </section>
+          </div>
+        </div>
+      );
+    };
+
+    /* =========================================================================
+       6. ONGLET 2 : SIMULATEUR D'ENTRAÎNEMENT PAS À PAS (15 PHRASES)
+       ========================================================================= */
+    const SimulatorTab = ({ soundEnabled, onBackToDiscovery }) => {
+      const [currentIndex, setCurrentIndex] = useState(0);
+      const [currentStep, setCurrentStep] = useState(1);
+      const [foundPunctIds, setFoundPunctIds] = useState([]);
+      const [selectedGnWords, setSelectedGnWords] = useState([]);
+      const [foundNucleusGnIds, setFoundNucleusGnIds] = useState([]);
+      const [wrongTokenKey, setWrongTokenKey] = useState(null);
+      const [showHint, setShowHint] = useState(false);
+      const [errorsInSentence, setErrorsInSentence] = useState(0);
+      const [completedSentences, setCompletedSentences] = useState({});
+      const [isFinished, setIsFinished] = useState(false);
+      const [showSentencePicker, setShowSentencePicker] = useState(false);
+      const [feedback, setFeedback] = useState({
+        type: 'info',
+        message: 'Étape 1 : Touche la majuscule tout au début de la phrase et la ponctuation (, . !).'
+      });
+
+      const sentence = SENTENCES[currentIndex];
+
+      // --- Extraction des cibles exactes de la phrase courante ---
+      const gnList = sentence.segments.filter((seg) => seg.type === 'gn');
+      const allGnWordIds = gnList.flatMap((gn) => gn.words.map((w) => w.id));
+
+      // Cibles de l'étape 1 : majuscule du 1er mot + tous les signes de ponctuation
+      const firstWordSegment = sentence.segments[0];
+      const firstWordId =
+        firstWordSegment.type === 'gn'
+          ? firstWordSegment.words[0].id
+          : firstWordSegment.id;
+      const expectedCapKey = `cap-${firstWordId}`;
+      const punctSegments = sentence.segments.filter((seg) => seg.type === 'punct');
+      const expectedStep1Ids = [expectedCapKey, ...punctSegments.map((p) => p.id)];
+
+      // Vérifications de complétion de chaque étape
+      const isStep1Complete = expectedStep1Ids.every((id) => foundPunctIds.includes(id));
+
+      const framedGnIds = gnList
+        .filter((gn) => gn.words.every((w) => selectedGnWords.includes(w.id)))
+        .map((gn) => gn.gnId);
+
+      const isStep2Complete = gnList.length > 0 && framedGnIds.length === gnList.length;
+      const isStep3Complete = gnList.length > 0 && foundNucleusGnIds.length === gnList.length;
+
+      // Déclencheur de secousse d'erreur temporaire
+      const triggerWrong = (key, message) => {
+        setWrongTokenKey(key);
+        setErrorsInSentence((prev) => prev + 1);
+        setFeedback({ type: 'error', message });
+        playTone('error', soundEnabled);
+        setTimeout(() => {
+          setWrongTokenKey((current) => (current === key ? null : current));
+        }, 550);
+      };
+
+      // Réinitialisation complète et béton lors d'un changement de phrase
+      const resetQuestionState = useCallback(() => {
+        setCurrentStep(1);
+        setFoundPunctIds([]);
+        setSelectedGnWords([]);
+        setFoundNucleusGnIds([]);
+        setWrongTokenKey(null);
+        setShowHint(false);
+        setErrorsInSentence(0);
+        setFeedback({
+          type: 'info',
+          message: 'Étape 1 : Touche la majuscule tout au début de la phrase et la ponctuation (, . !).'
+        });
+      }, []);
+
+      const goToSentence = (index) => {
+        if (index >= 0 && index < SENTENCES.length) {
+          setCurrentIndex(index);
+          setIsFinished(false);
+          setShowSentencePicker(false);
+          resetQuestionState();
+        }
+      };
+
+      const handleNextSentence = () => {
+        if (currentIndex < SENTENCES.length - 1) {
+          setCurrentIndex((prev) => prev + 1);
+          resetQuestionState();
+        } else {
+          playTone('celebrate', soundEnabled);
+          setIsFinished(true);
+        }
+      };
+
+      const handlePrevSentence = () => {
+        if (currentIndex > 0) {
+          setCurrentIndex((prev) => prev - 1);
+          resetQuestionState();
+        }
+      };
+
+      const handleRestartAll = () => {
+        setCompletedSentences({});
+        setCurrentIndex(0);
+        setIsFinished(false);
+        resetQuestionState();
+      };
+
+      // Passage manuel ou fluide vers l'étape suivante
+      const advanceToStep = (nextStep) => {
+        setCurrentStep(nextStep);
+        setShowHint(false);
+        setWrongTokenKey(null);
+        if (nextStep === 2) {
+          setFeedback({
+            type: 'info',
+            message:
+              gnList.length === 1
+                ? 'Étape 2 : Touche tous les mots qui forment le groupe du nom (GN) pour l’encadrer.'
+                : `Étape 2 : Touche tous les mots des ${gnList.length} groupes du nom (GN) pour les encadrer.`
+          });
+        } else if (nextStep === 3) {
+          setFeedback({
+            type: 'info',
+            message:
+              gnList.length === 1
+                ? 'Étape 3 : Touche le NOM (noyau chef) dans le GN encadré pour tracer les flèches d’accord !'
+                : `Étape 3 : Touche le NOM (noyau chef) dans chacun des ${gnList.length} GN encadrés !`
+          });
+        }
+      };
+
+      /* --- GESTIONNAIRES D'INTERACTION --- */
+
+      // Clic sur la lettre majuscule au début de la phrase
+      const handleClickCapital = (wordId) => {
+        if (currentStep !== 1) return;
+        const capKey = `cap-${wordId}`;
+        if (foundPunctIds.includes(capKey)) return;
+
+        const nextFound = [...foundPunctIds, capKey];
+        setFoundPunctIds(nextFound);
+
+        const allDone = expectedStep1Ids.every((id) => nextFound.includes(id));
+        if (allDone) {
+          playTone('stepComplete', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message: 'Bravo ! Tu as trouvé toute la ponctuation. Clique sur « Passer à l’étape 2 » !'
+          });
+        } else {
+          playTone('success', soundEnabled);
+          const remaining = expectedStep1Ids.length - nextFound.length;
+          setFeedback({
+            type: 'success',
+            message: `Super ! La majuscule est validée. Encore ${remaining} signe${remaining > 1 ? 's' : ''} de ponctuation à toucher.`
+          });
+        }
+      };
+
+      // Clic sur un signe de ponctuation (, . !)
+      const handleClickPunct = (punctSeg) => {
+        if (currentStep !== 1) {
+          triggerWrong(
+            punctSeg.id,
+            currentStep === 2
+              ? 'La ponctuation est déjà réglée ! Cherche maintenant les mots du groupe du nom (GN).'
+              : 'Cherche le nom noyau à l’intérieur d’un groupe du nom encadré [ ... ].'
+          );
+          return;
+        }
+        if (foundPunctIds.includes(punctSeg.id)) return;
+
+        const nextFound = [...foundPunctIds, punctSeg.id];
+        setFoundPunctIds(nextFound);
+
+        const allDone = expectedStep1Ids.every((id) => nextFound.includes(id));
+        if (allDone) {
+          playTone('stepComplete', soundEnabled);
+          setFeedback({
+            type: 'success',
+            message: 'Excellent ! La majuscule et la ponctuation sont vérifiées. Passe à l’étape 2 !'
+          });
+        } else {
+          playTone('success', soundEnabled);
+          const label = punctSeg.punctKind === 'virgule' ? 'la virgule' : 'le point final';
+          const remaining = expectedStep1Ids.length - nextFound.length;
+          setFeedback({
+            type: 'success',
+            message: `Bien vu pour ${label} ! Il reste encore ${remaining} élément${remaining > 1 ? 's' : ''} à toucher.`
+          });
+        }
+      };
+
+      // Clic sur un mot qui fait partie d'un GN
+      const handleClickGnWord = (word, gnId) => {
+        // ÉTAPE 1 : Rappeler de toucher la majuscule / ponctuation
+        if (currentStep === 1) {
+          if (word.isFirstWord && !foundPunctIds.includes(`cap-${word.id}`)) {
+            triggerWrong(
+              word.id,
+              `Presque ! Touche précisément la lettre majuscule « ${word.text.charAt(0)} » tout au début du mot.`
+            );
+          } else {
+            triggerWrong(
+              word.id,
+              'À l’étape 1, on cherche seulement la majuscule au début et la ponctuation (, . !).'
+            );
+          }
+          return;
+        }
+
+        // ÉTAPE 2 : Sélectionner tous les mots du GN pour les encadrer
+        if (currentStep === 2) {
+          if (selectedGnWords.includes(word.id)) return;
+
+          const nextSelected = [...selectedGnWords, word.id];
+          setSelectedGnWords(nextSelected);
+
+          const targetGn = gnList.find((g) => g.gnId === gnId);
+          const justCompletedThisGn =
+            targetGn && targetGn.words.every((w) => nextSelected.includes(w.id));
+          const allGnsCompleted = gnList.every((g) =>
+            g.words.every((w) => nextSelected.includes(w.id))
+          );
+
+          if (allGnsCompleted) {
+            playTone('stepComplete', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message:
+                gnList.length === 1
+                  ? 'Bravo ! Le groupe du nom est bien encadré [ ... ]. Passe à l’étape 3 !'
+                  : `Bravo ! Les ${gnList.length} groupes du nom sont bien encadrés [ ... ]. Passe à l’étape 3 !`
+            });
+          } else if (justCompletedThisGn) {
+            playTone('success', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: 'Super ! Un premier GN est encadré. Trouve maintenant l’autre groupe du nom !'
+            });
+          } else {
+            playTone('success', soundEnabled);
+            setFeedback({
+              type: 'success',
+              message: `Oui ! « ${word.text} » fait partie du GN. Continue de toucher les autres mots de ce groupe.`
+            });
+          }
+          return;
+        }
+
+        // ÉTAPE 3 : Cliquer sur le Noyau (Nom chef) de chaque GN
+        if (currentStep === 3) {
+          if (foundNucleusGnIds.includes(gnId)) return;
+
+          if (word.isNucleus) {
+            const nextNuclei = [...foundNucleusGnIds, gnId];
+            setFoundNucleusGnIds(nextNuclei);
+
+            const targetGn = gnList.find((g) => g.gnId === gnId);
+            const allNucleiFound = nextNuclei.length === gnList.length;
+
+            if (allNucleiFound) {
+              playTone('celebrate', soundEnabled);
+              const stars = errorsInSentence === 0 ? 3 : errorsInSentence <= 2 ? 2 : 1;
+              setCompletedSentences((prev) => ({
+                ...prev,
+                [currentIndex]: {
+                  stars: Math.max(stars, prev[currentIndex]?.stars || 0)
+                }
+              }));
+              setFeedback({
+                type: 'success',
+                message: `Magnifique ! Le nom chef « ${word.text} » (${targetGn.agreementLabel}) accorde tout le GN. Phrase réussie !`
+              });
+            } else {
+              playTone('success', soundEnabled);
+              setFeedback({
+                type: 'success',
+                message: `Bravo ! « ${word.text} » est bien le noyau (${targetGn.agreementLabel}). Trouve maintenant le noyau de l’autre GN !`
+              });
+            }
+          } else {
+            const roleHint =
+              word.role === 'det'
+                ? `« ${word.text} » est un déterminant (receveur). Touche le NOM (le chef qui donne l’accord) !`
+                : `« ${word.text} » est un adjectif (receveur). Touche le NOM (le chef qui donne l’accord) !`;
+            triggerWrong(word.id, roleHint);
+          }
+        }
+      };
+
+      // Clic sur un mot HORS GN (verbe, adverbe)
+      const handleClickOutsideWord = (wordSeg) => {
+        if (currentStep === 1) {
+          if (wordSeg.isFirstWord && !foundPunctIds.includes(`cap-${wordSeg.id}`)) {
+            triggerWrong(
+              wordSeg.id,
+              `Presque ! Touche directement la lettre majuscule « ${wordSeg.text.charAt(0)} » au tout début du mot.`
+            );
+          } else {
+            triggerWrong(
+              wordSeg.id,
+              'À l’étape 1, cherche uniquement la majuscule au début et la ponctuation (, . !).'
+            );
+          }
+        } else if (currentStep === 2) {
+          triggerWrong(
+            wordSeg.id,
+            `Non, « ${wordSeg.text} » est un ${wordSeg.roleLabel} : il ne fait pas partie d’un groupe du nom (GN).`
+          );
+        } else if (currentStep === 3) {
+          triggerWrong(
+            wordSeg.id,
+            `« ${wordSeg.text} » est hors des crochets ! Cherche le nom noyau à l’intérieur d’un GN encadré [ ... ].`
+          );
+        }
+      };
+
+      // Statistiques globales
+      const completedCount = Object.keys(completedSentences).length;
+      const totalStars = Object.values(completedSentences).reduce((sum, item) => sum + item.stars, 0);
+      const maxStars = SENTENCES.length * 3;
+
+      /* ==================== ÉCRAN FINAL DE FÉLICITATIONS ==================== */
+      if (isFinished) {
+        return (
+          <div className="rounded-3xl bg-white p-8 sm:p-12 shadow-lg border-2 border-emerald-200 text-center space-y-8 animate-pop">
+            <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-white shadow-xl shadow-amber-200 animate-float">
+              <IconCrown className="w-12 h-12" />
+            </div>
+
+            <div className="space-y-3">
+              <span className="inline-block rounded-full bg-emerald-100 px-4 py-1.5 text-sm font-extrabold uppercase tracking-wider text-emerald-800">
+                Mission accomplie !
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-bold text-slate-900">
+                Félicitations ! Tu maîtrises ton code de correction !
+              </h2>
+              <p className="text-lg sm:text-xl text-slate-600 max-w-2xl mx-auto leading-relaxed">
+                Tu as analysé les phrases étape par étape : ponctuation, encadrement des groupes du nom et flèches d’accord à partir du noyau.
+              </p>
+            </div>
+
+            {/* Tableau récapitulatif du score */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto">
+              <div className="rounded-2xl bg-sky-50 p-5 border-2 border-sky-200">
+                <div className="text-sm font-extrabold uppercase text-sky-700">Phrases réussies</div>
+                <div className="mt-1 text-4xl font-black text-sky-900">
+                  {completedCount} / {SENTENCES.length}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-amber-50 p-5 border-2 border-amber-200">
+                <div className="text-sm font-extrabold uppercase text-amber-700">Étoiles récoltées</div>
+                <div className="mt-1 flex items-center justify-center gap-2 text-4xl font-black text-amber-900">
+                  <IconStar className="w-9 h-9 text-amber-400" />
+                  <span>
+                    {totalStars} / {maxStars}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+              <button
+                type="button"
+                onClick={handleRestartAll}
+                className="inline-flex items-center gap-2.5 rounded-2xl bg-indigo-600 px-7 py-4 text-lg font-extrabold text-white shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition-all cursor-pointer"
+              >
+                <IconRefresh className="w-6 h-6" />
+                <span>Recommencer les 15 phrases</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBackToDiscovery}
+                className="inline-flex items-center gap-2.5 rounded-2xl bg-slate-100 px-7 py-4 text-lg font-extrabold text-slate-700 border-2 border-slate-200 hover:bg-slate-200 active:scale-95 transition-all cursor-pointer"
+              >
+                <span>Revoir les 3 étapes</span>
+              </button>
+            </div>
+          </div>
+        );
+      }
+
+      /* ==================== INTERFACE PRINCIPALE DU SIMULATEUR ==================== */
+      const currentHintText =
+        currentStep === 1
+          ? sentence.hintStep1
+          : currentStep === 2
+          ? sentence.hintStep2
+          : sentence.hintStep3;
+
+      const stepItems = [
+        { num: 1, title: 'Ponctuation', colorActive: 'bg-amber-500 text-white border-amber-600', done: currentStep > 1 || isStep1Complete },
+        { num: 2, title: 'Encadrer les GN', colorActive: 'bg-blue-600 text-white border-blue-700', done: currentStep > 2 || isStep2Complete },
+        { num: 3, title: 'Accords (Lunettes)', colorActive: 'bg-violet-600 text-white border-violet-700', done: isStep3Complete }
+      ];
+
+      return (
+        <div className="space-y-6 pb-8">
+          {/* Barre de progression et navigation rapide entre les 15 phrases */}
+          <div className="rounded-3xl bg-white p-4 sm:p-6 shadow-sm border-2 border-slate-200/80 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="rounded-2xl bg-indigo-600 px-4 py-2 text-lg font-extrabold text-white shadow-sm">
+                  Phrase {currentIndex + 1} / {SENTENCES.length}
+                </span>
+                <span
+                  className={`rounded-full px-3.5 py-1.5 text-sm font-extrabold ${
+                    sentence.level === 1
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : sentence.level === 2
+                      ? 'bg-sky-100 text-sky-800'
+                      : 'bg-purple-100 text-purple-800'
+                  }`}
+                >
+                  {sentence.levelLabel}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-3.5 py-1.5 border border-amber-200 text-amber-800 font-extrabold">
+                  <IconStar className="w-5 h-5 text-amber-400" />
+                  <span>{totalStars}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSentencePicker((prev) => !prev)}
+                  className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-extrabold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  {showSentencePicker ? 'Fermer la liste ▲' : 'Choisir une phrase ▼'}
+                </button>
+              </div>
+            </div>
+
+            {/* Barre de progression fluide */}
+            <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-emerald-500 transition-all duration-500"
+                style={{ width: `${((currentIndex + (isStep3Complete ? 1 : 0.35)) / SENTENCES.length) * 100}%` }}
+              />
+            </div>
+
+            {/* Sélecteur rapide des 15 phrases (pratique pour l'enseignant au TNI) */}
+            {showSentencePicker && (
+              <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-15 gap-2 pt-2 animate-pop">
+                {SENTENCES.map((s, idx) => {
+                  const isDone = Boolean(completedSentences[idx]);
+                  const isCurrent = idx === currentIndex;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => goToSentence(idx)}
+                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-1 text-base font-extrabold border-2 transition-all cursor-pointer ${
+                        isCurrent
+                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-md scale-105'
+                          : isDone
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{idx + 1}</span>
+                      {isDone && <span className="text-[10px] leading-none">★</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Indicateur visuel des 3 étapes du code */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {stepItems.map((st) => {
+              const isActive = currentStep === st.num;
+              const isPast = currentStep > st.num;
+              return (
+                <div
+                  key={st.num}
+                  className={`flex items-center gap-3 rounded-2xl p-4 border-2 transition-all ${
+                    isActive
+                      ? `${st.colorActive} shadow-md scale-[1.01]`
+                      : isPast
+                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                      : 'bg-white text-slate-400 border-slate-200'
+                  }`}
+                >
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-lg font-black ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : isPast
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    {isPast ? <IconCheck className="w-5 h-5" /> : st.num}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold uppercase tracking-wider opacity-85">
+                      Étape {st.num}
+                    </div>
+                    <div className="text-lg font-bold truncate">{st.title}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tableau principal très aéré pour la phrase interactive */}
+          <div className="rounded-3xl bg-white p-6 sm:p-10 shadow-md border-2 border-indigo-100 space-y-8">
+            {/* Sous-compteur d'objectifs de l'étape en cours */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {currentStep === 1 && (
+                  <>
+                    <span className="text-sm font-extrabold uppercase tracking-wider text-amber-800 mr-1">
+                      À toucher :
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-sm font-extrabold border ${
+                        foundPunctIds.includes(expectedCapKey)
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-amber-50 text-amber-800 border-amber-300'
+                      }`}
+                    >
+                      {foundPunctIds.includes(expectedCapKey) ? '✓' : '○'} Majuscule
+                    </span>
+                    {punctSegments.map((p) => {
+                      const found = foundPunctIds.includes(p.id);
+                      const label = p.punctKind === 'virgule' ? 'Virgule ( , )' : `Point ( ${p.text} )`;
+                      return (
+                        <span
+                          key={p.id}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-sm font-extrabold border ${
+                            found
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-amber-50 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {found ? '✓' : '○'} {label}
+                        </span>
+                      );
+                    })}
+                  </>
+                )}
+
+                {currentStep === 2 && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-4 py-1.5 text-sm sm:text-base font-extrabold text-blue-800 border border-blue-200">
+                    Groupes du nom encadrés : {framedGnIds.length} / {gnList.length}
+                  </span>
+                )}
+
+                {currentStep === 3 && (
+                  <span className="inline-flex items-center gap-2 rounded-full bg-violet-50 px-4 py-1.5 text-sm sm:text-base font-extrabold text-violet-800 border border-violet-200">
+                    Noyaux (chefs) trouvés : {foundNucleusGnIds.length} / {gnList.length}
+                  </span>
+                )}
+              </div>
+
+              {/* Bouton Indice (🟡) */}
+              <button
+                type="button"
+                onClick={() => setShowHint((prev) => !prev)}
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-100 px-4 py-2 text-sm sm:text-base font-extrabold text-amber-900 border border-amber-300 hover:bg-amber-200 active:scale-95 transition-all cursor-pointer"
+              >
+                <IconLightbulb className="w-5 h-5 text-amber-600" />
+                <span>{showHint ? 'Masquer l’indice' : 'Besoin d’un indice ?'}</span>
+              </button>
+            </div>
+
+            {/* Boîte d'indice jaune si demandée */}
+            {showHint && (
+              <div className="rounded-2xl bg-amber-50 p-4 sm:p-5 border-2 border-amber-300 text-amber-950 flex items-start gap-3 animate-pop">
+                <span className="text-2xl leading-none">🟡</span>
+                <p className="text-base sm:text-lg font-bold leading-relaxed break-words">
+                  Indice : {currentHintText}
+                </p>
+              </div>
+            )}
+
+            {/* ZONE DE LA PHRASE — Très grande, contrastée et ultra aérée pour TNI */}
+            <div className="min-h-[170px] rounded-3xl bg-slate-50/90 px-5 sm:px-10 py-10 sm:py-12 border-2 border-dashed border-slate-200 flex flex-wrap items-baseline justify-center gap-x-3 sm:gap-x-4 gap-y-10 text-2xl sm:text-3xl md:text-4xl leading-relaxed">
+              {sentence.segments.map((seg, segIdx) => {
+                // 1) Segment GN
+                if (seg.type === 'gn') {
+                  const isFramed = currentStep >= 2 && framedGnIds.includes(seg.gnId);
+                  const isNucleusFound = currentStep === 3 && foundNucleusGnIds.includes(seg.gnId);
+                  return (
+                    <GnBlock
+                      key={seg.gnId}
+                      gn={seg}
+                      currentStep={currentStep}
+                      foundPunctIds={foundPunctIds}
+                      selectedGnWords={selectedGnWords}
+                      isGnFramed={isFramed}
+                      isNucleusFound={isNucleusFound}
+                      wrongTokenKey={wrongTokenKey}
+                      onClickCapital={handleClickCapital}
+                      onClickWord={handleClickGnWord}
+                    />
+                  );
+                }
+
+                // 2) Segment Ponctuation (, . !)
+                if (seg.type === 'punct') {
+                  const isFound = foundPunctIds.includes(seg.id);
+                  const isWrong = wrongTokenKey === seg.id;
+                  return (
+                    <button
+                      key={seg.id}
+                      type="button"
+                      onClick={() => handleClickPunct(seg)}
+                      className={`-ml-2 sm:-ml-2.5 inline-flex items-center justify-center rounded-xl min-w-[44px] px-2.5 py-1 font-black transition-all duration-200 cursor-pointer select-none ${
+                        isWrong
+                          ? 'animate-shake bg-rose-100 text-rose-700 ring-2 ring-rose-500'
+                          : isFound
+                          ? currentStep === 1
+                            ? 'bg-amber-400 text-amber-950 ring-2 ring-amber-600 shadow-sm animate-pop'
+                            : 'text-amber-600 bg-amber-50'
+                          : currentStep === 1
+                          ? 'bg-white text-slate-800 ring-2 ring-amber-200 hover:bg-amber-100 hover:ring-amber-400 active:scale-95 shadow-sm'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      {seg.text}
+                    </button>
+                  );
+                }
+
+                // 3) Segment Mot hors GN (verbe, adverbe)
+                const isWrong = wrongTokenKey === seg.id;
+                const capKey = `cap-${seg.id}`;
+                const isCapFound = foundPunctIds.includes(capKey);
+
+                return (
+                  <span
+                    key={seg.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleClickOutsideWord(seg)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleClickOutsideWord(seg);
+                      }
+                    }}
+                    className={`inline-flex items-baseline rounded-xl px-2 py-1 font-bold transition-all duration-200 cursor-pointer select-none ${
+                      isWrong
+                        ? 'animate-shake bg-rose-100 text-rose-800 ring-2 ring-rose-500'
+                        : 'text-slate-800 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {seg.isFirstWord ? (
+                      <>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            if (currentStep === 1) {
+                              e.stopPropagation();
+                              handleClickCapital(seg.id);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (currentStep === 1 && (e.key === 'Enter' || e.key === ' ')) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleClickCapital(seg.id);
+                            }
+                          }}
+                          className={`inline-block rounded-lg transition-all duration-200 ${
+                            isCapFound
+                              ? currentStep === 1
+                                ? 'bg-amber-400 text-amber-950 px-2 py-0.5 ring-2 ring-amber-600 font-black shadow-sm animate-pop'
+                                : 'underline decoration-amber-500 decoration-4 underline-offset-4'
+                              : currentStep === 1
+                              ? 'px-1.5 py-0.5 hover:bg-amber-200 hover:ring-2 hover:ring-amber-400 cursor-pointer'
+                              : ''
+                          }`}
+                        >
+                          {seg.text.charAt(0)}
+                        </span>
+                        <span>{seg.text.slice(1)}</span>
+                      </>
+                    ) : (
+                      seg.text
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Bandeau de rétroaction immédiate (🟢 / 🔴 / 🔵) */}
+            <div
+              className={`rounded-2xl p-4 sm:p-5 border-2 flex items-center gap-3.5 transition-all ${
+                feedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  : feedback.type === 'error'
+                  ? 'bg-rose-50 border-rose-300 text-rose-950'
+                  : 'bg-sky-50 border-sky-200 text-sky-950'
+              }`}
+            >
+              <span className="text-2xl shrink-0 leading-none" aria-hidden="true">
+                {feedback.type === 'success' ? '🟢' : feedback.type === 'error' ? '🔴' : '👉'}
+              </span>
+              <p className="text-base sm:text-xl font-bold leading-snug break-words">
+                {feedback.message}
+              </p>
+            </div>
+
+            {/* Barre d'actions en bas du simulateur (gros boutons TNI) */}
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handlePrevSentence}
+                  disabled={currentIndex === 0}
+                  className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3.5 text-base sm:text-lg font-extrabold border-2 transition-all ${
+                    currentIndex === 0
+                      ? 'bg-slate-50 text-slate-300 border-slate-200 cursor-not-allowed'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 active:scale-95 cursor-pointer'
+                  }`}
+                >
+                  <IconArrowLeft className="w-5 h-5" />
+                  <span>Précédente</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={resetQuestionState}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-white px-5 py-3.5 text-base sm:text-lg font-extrabold text-slate-600 border-2 border-slate-200 hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
+                >
+                  <IconRefresh className="w-5 h-5" />
+                  <span>Recommencer cette phrase</span>
+                </button>
+              </div>
+
+              {/* Bouton d'action principal selon l'étape complétée */}
+              <div>
+                {currentStep === 1 && isStep1Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(2)}
+                    className="inline-flex items-center gap-2.5 rounded-2xl bg-blue-600 px-7 py-4 text-lg sm:text-xl font-extrabold text-white shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Passer à l’étape 2 : Les GN</span>
+                    <IconArrowRight className="w-6 h-6" />
+                  </button>
+                )}
+
+                {currentStep === 2 && isStep2Complete && (
+                  <button
+                    type="button"
+                    onClick={() => advanceToStep(3)}
+                    className="inline-flex items-center gap-2.5 rounded-2xl bg-violet-600 px-7 py-4 text-lg sm:text-xl font-extrabold text-white shadow-lg shadow-violet-200 hover:bg-violet-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>Passer à l’étape 3 : Les Accords</span>
+                    <IconArrowRight className="w-6 h-6" />
+                  </button>
+                )}
+
+                {currentStep === 3 && isStep3Complete && (
+                  <button
+                    type="button"
+                    onClick={handleNextSentence}
+                    className="inline-flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-8 py-4 text-lg sm:text-xl font-extrabold text-white shadow-lg shadow-emerald-200 hover:from-emerald-600 hover:to-teal-700 active:scale-95 transition-all animate-pop cursor-pointer"
+                  >
+                    <span>
+                      {currentIndex < SENTENCES.length - 1
+                        ? 'Phrase suivante'
+                        : 'Voir mon bilan final'}
+                    </span>
+                    <IconArrowRight className="w-6 h-6" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    /* =========================================================================
+       7. GESTIONNAIRE D'ERREURS REACT (Error Boundary)
+       ========================================================================= */
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { hasError: false };
+      }
+      static getDerivedStateFromError() {
+        return { hasError: true };
+      }
+      render() {
+        if (this.state.hasError) {
+          return (
+            <div className="min-h-screen flex items-center justify-center p-6">
+              <div className="max-w-md rounded-3xl bg-white p-8 shadow-lg border-2 border-rose-200 text-center space-y-4">
+                <h1 className="text-2xl font-bold text-slate-900">Oups ! Une petite erreur est survenue.</h1>
+                <p className="text-slate-600">Recharge l’activité pour reprendre ton entraînement.</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="rounded-2xl bg-indigo-600 px-6 py-3 font-extrabold text-white hover:bg-indigo-700 cursor-pointer"
+                >
+                  Recharger
+                </button>
+              </div>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
+
+    /* =========================================================================
+       8. COMPOSANT PRINCIPAL : APP
+       ========================================================================= */
+    const App = () => {
+      const [activeTab, setActiveTab] = useState('decouverte'); // 'decouverte' | 'simulateur'
+      const [soundEnabled, setSoundEnabled] = useState(true);
+
+      return (
+        <div className="min-h-screen flex flex-col">
+          {/* En-tête de l'application (Compact, clair et adapté à la présentation sur TNI) */}
+          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-slate-200/80 shadow-sm">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-2.5 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+              {/* Titre et badge */}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white text-xl font-black shadow-md shadow-indigo-200">
+                    ✓
+                  </div>
+                  <div>
+                    <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">
+                      Mon code de correction
+                    </h1>
+                    <p className="text-xs font-bold text-slate-500">
+                      Français • 4e année • Corriger et développer le doute orthographique
+                    </p>
+                  </div>
+                </div>
+
+                {/* Bouton Son sur mobile */}
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((prev) => !prev)}
+                  aria-label={soundEnabled ? 'Désactiver le son' : 'Activer le son'}
+                  className="md:hidden inline-flex items-center justify-center rounded-xl p-2 bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  {soundEnabled ? <IconSoundOn className="w-5 h-5" /> : <IconSoundOff className="w-5 h-5" />}
+                </button>
+              </div>
+
+              {/* Onglets de navigation + Bouton Son desktop */}
+              <div className="flex flex-wrap items-center gap-2">
+                <nav className="flex flex-1 sm:flex-initial rounded-2xl bg-slate-100 p-1 gap-1" aria-label="Navigation principale">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('decouverte')}
+                    className={`flex-1 sm:flex-initial rounded-xl px-4 py-2 text-sm sm:text-base font-extrabold transition-all cursor-pointer ${
+                      activeTab === 'decouverte'
+                        ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    1. Découverte (3 étapes)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('simulateur')}
+                    className={`flex-1 sm:flex-initial rounded-xl px-4 py-2 text-sm sm:text-base font-extrabold transition-all cursor-pointer ${
+                      activeTab === 'simulateur'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    2. Simulateur (15 phrases)
+                  </button>
+                </nav>
+
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((prev) => !prev)}
+                  title={soundEnabled ? 'Désactiver les sons' : 'Activer les sons'}
+                  className="hidden md:inline-flex items-center gap-2 rounded-xl p-2.5 bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 transition-colors cursor-pointer"
+                >
+                  {soundEnabled ? <IconSoundOn className="w-5 h-5 text-indigo-600" /> : <IconSoundOff className="w-5 h-5 text-slate-400" />}
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Contenu principal fluide */}
+          <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-5 pt-3 sm:pt-4">
+            {activeTab === 'decouverte' ? (
+              <DiscoveryTab
+                soundEnabled={soundEnabled}
+                onStartSimulator={() => {
+                  setActiveTab('simulateur');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            ) : (
+              <SimulatorTab
+                soundEnabled={soundEnabled}
+                onBackToDiscovery={() => {
+                  setActiveTab('decouverte');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            )}
+          </main>
+        </div>
+      );
+    };
+
+    // Rendu React 18
+    const rootElement = document.getElementById('root');
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
+  </script>
+</body>
+</html>
